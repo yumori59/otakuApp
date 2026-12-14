@@ -113,9 +113,9 @@ struct MeigichoApp: App {
                             applicationStore.clear()
                             homeStore.clear()
                             statsStore.clear()
-                            purchasesStore.resetSession()
                             // 共有リンクは他人に渡す URL に直結するので、前のユーザーの分を残さない
                             shareLinkStore.clear()
+                            await purchasesStore.resetSession()
                         }
                         return
                     }

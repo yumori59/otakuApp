@@ -24,4 +24,6 @@ struct DisabledPurchasesService: PurchasesProviding, Sendable {
             message: "課金機能は準備中です。RevenueCat API キーを設定してください。"
         )
     }
+
+    func logOut() async {}
 }
