@@ -1,6 +1,6 @@
 # 12. App Store 提出手順
 
-TestFlight配信・審査提出までの手順です。**現状（2026-08-07時点）でこのリポジトリだけでは完了しません** —
+TestFlight配信・審査提出までの手順です。**現状（2026-12-14更新）でも、このリポジトリだけでは完了しません** —
 ユーザー側で用意する外部リソース（Apple Developer Program・署名・本番API等）が複数あります。
 2章に「今すぐできないこと」を先にまとめているので、まずそこを確認してください。
 
@@ -11,17 +11,17 @@ TestFlight配信・審査提出までの手順です。**現状（2026-08-07時�
 | # | 項目 | 状態 | 必要な対応 |
 |---|---|---|---|
 | U1 | Apple Developer Program 登録 | 未確認 | 年会費 $99 で登録（個人 or 組織） |
-| U2 | `DEVELOPMENT_TEAM`（署名チームID） | 空文字（`meigicho/project.yml`） | Apple Developer のチームIDを設定 |
-| U3 | Sign in with Apple Capability | 未設定（`.entitlements` なし） | [11-dev-environment-setup.md §4.2](./11-dev-environment-setup.md#42-sign-in-with-apple追加設定が必要未検証) |
+| U2 | `DEVELOPMENT_TEAM`（署名チームID） | **設定済み**（`meigicho/project.yml`） | 変更時のみ更新 |
+| U3 | Sign in with Apple Capability | **未設定（`.entitlements` なし）。審査ブロッカー**。Apple Developer で capability 有効化 → プロファイル再生成 → entitlements 追加の順（先に entitlements を足すと CI 署名が失敗する）。`docs/plans/store-submission/` T6 | [11-dev-environment-setup.md §4.2](./11-dev-environment-setup.md#42-sign-in-with-apple追加設定が必要未検証) |
 | U4 | Google OAuth クライアントID | 未取得 | [11-dev-environment-setup.md §4.3](./11-dev-environment-setup.md#43-google-sign-in追加設定が必要未検証) |
-| U5 | 本番API（Cloud Run）のデプロイ | 未実施 | [06-infrastructure.md](./06-infrastructure.md) §4。`meigicho/project.yml` の `Release.API_BASE_URL` は `https://api.meigicho.example` の**ダミー値** |
-| U6 | RevenueCat（課金） | **一時無効化中**（`Network`パッケージ名衝突のため） | `docs/plans/STATUS.md` §3 の手順で再有効化してから本番課金キーを設定 |
+| U5 | 本番API（Cloud Run）のデプロイ | **デプロイ済み**（Release `API_BASE_URL` は実 URL。`deploy-api.yml` で自動デプロイ） | Supabase `meigicho` が停止中の場合は復旧・Pro 化が必要（[06-infrastructure.md](./06-infrastructure.md) §2.3） |
+| U6 | RevenueCat（課金） | **SDK 依存は再有効化済み**（2026-12-14）。キー空のうちは Disabled で動作 | ASC のサブスク商品・RevenueCat Offering を作成し、`project.yml` の `REVENUECAT_API_KEY` に Public SDK Key を設定。**Mac で `xcodegen generate` → pbxproj をコミット**（`docs/plans/store-submission/plan.md` §6） |
 | U7 | AdMob 実アカウント・広告ユニットID | 未取得（テストID使用中） | `docs/plans/admob-integration/plan.md` §10.1（U1〜U8） |
 | U8 | App Store Connect 上のアプリ登録 | 未実施 | 3節 |
 | U9 | プライバシーポリシー・利用規約の公開URL | 未整備 | `docs/08-compliance-risk.md` §2.6 のチェックリストに従い作成・ホスティング |
 | U10 | App アイコン・スクリーンショット | 未確認 | `docs/08-compliance-risk.md` §1.2「スクリーンショット構成（5枚）」参照 |
 
-**U1〜U4・U6・U7・U9・U10 はこのセッションでは用意できません（秘密情報・外部アカウント・デザイン成果物のため）。**
+**U1・U3・U4・U6（キー・商品設定）・U7・U9・U10 はこのセッションでは用意できません（秘密情報・外部アカウント・デザイン成果物のため）。**
 まず TestFlight の内部テストまでを目標にするなら、U1・U2・U5・U8 が最小セットです
 （Sign in with Apple / Google / 課金 / 広告は未設定のままでもアプリはクラッシュせず動作します）。
 
@@ -93,7 +93,7 @@ TestFlight配信・審査提出までの手順です。**現状（2026-08-07時�
 ## 6. 本番バックエンドのデプロイ
 
 Release ビルドは `meigicho/project.yml` の `configs.Release.API_BASE_URL` を参照する
-（現状ダミー値 `https://api.meigicho.example`）。
+（実 URL 設定済み）。
 
 **Cloud Run側は [`infra/terraform/`](../infra/terraform/) がIaC化済み**（2026-08-07）。
 GCPプロジェクト作成そのものとSupabaseはTerraform管理外なので、6.1・6.2は引き続き手動。
@@ -141,7 +141,7 @@ GitHub Actions用WIF）はすべて **[`infra/terraform/README.md`](../infra/ter
 初回デプロイ完了後、`terraform output cloud_run_url` で本番APIのURLを確認できる。
 `curl <URL>/health` で疎通確認する。
 
-### 6.4 iOS側にURLを反映
+### 6.4 iOS側にURLを反映（設定済み。URL 変更時のみ）
 
 1. デプロイ後の実URLを `meigicho/project.yml` に設定:
    ```yaml
@@ -236,3 +236,12 @@ xcodebuild -exportArchive \
 - インフラ・本番デプロイ: [06-infrastructure.md](./06-infrastructure.md)
 - 審査・法務リスクの詳細: [08-compliance-risk.md](./08-compliance-risk.md)
 - 現在の実装進捗: [docs/plans/STATUS.md](./plans/STATUS.md)
+
+---
+
+## 追記（2026-12-14）: TestFlight 自動デプロイと `project.yml` 変更時の注意
+
+- `main` への `meigicho/**` 変更マージで `.github/workflows/deploy-ios.yml`（fastlane）が TestFlight へ自動アップロードする（審査提出は手動）。
+- **CI は `xcodegen generate` を実行しない**。`project.yml` を変更したら、Mac で `xcodegen generate` を実行し、`Meigicho.xcodeproj/project.pbxproj` と `Package.resolved` を同じ PR にコミットすること。忘れると、RevenueCat 依存や `PrivacyInfo.xcprivacy` が欠けたビルドがエラー無しで TestFlight に上がる（IOS-8）。
+- App Privacy 申告は `docs/08-compliance-risk.md` §2.7 を正とし、実装済みの収集のみ申告する（Sentry・analytics は未導入）。AdMob 分は Google の「Apple App Store data disclosure」ガイドに従う。
+- コード側の準備状況と Mac 検証手順: [`plans/store-submission/plan.md`](./plans/store-submission/plan.md)。
