@@ -14,9 +14,6 @@ struct PaywallView: View {
 
     @State private var selectedPlan: SubscriptionPlan = .annual
 
-    private static let termsURL = URL(string: "https://meigicho.app/terms")!
-    private static let privacyURL = URL(string: "https://meigicho.app/privacy")!
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -63,8 +60,8 @@ struct PaywallView: View {
                     .padding(.bottom, 8)
 
                 HStack(spacing: 16) {
-                    linkButton("利用規約") { openURL(Self.termsURL) }
-                    linkButton("プライバシーポリシー") { openURL(Self.privacyURL) }
+                    linkButton("利用規約") { openURL(LegalLinks.terms) }
+                    linkButton("プライバシーポリシー") { openURL(LegalLinks.privacy) }
                     linkButton("購入を復元") {
                         Task { await purchases.restore(profile: profile) }
                     }

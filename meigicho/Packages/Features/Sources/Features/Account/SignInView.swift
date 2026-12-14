@@ -96,6 +96,9 @@ public struct SignInView: View {
 
                 FormHint("ログインすると、名義や申込の内容がアカウントに保存され、機種変更後も引き継げます。")
                     .padding(.top, 16)
+
+                LegalLinksSection()
+                    .padding(.top, 20)
             }
             .padding(.horizontal, 16)
             .padding(.top, 24)

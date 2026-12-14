@@ -122,6 +122,12 @@ struct AccountView: View {
             SectionHeader("ログイン方法")
             authProvidersCard
 
+            SectionHeader("規約とポリシー")
+            FormCard {
+                LegalLinksSection()
+                    .padding(14)
+            }
+
             PrimaryButton("ログアウト", isDestructive: true) {
                 // `POST /v1/auth/logout` → Keychain クリア → ログイン画面（Q5）
                 Task {
