@@ -113,9 +113,9 @@ struct MeigichoApp: App {
                             applicationStore.clear()
                             homeStore.clear()
                             statsStore.clear()
-                            purchasesStore.resetSession()
                             // 共有リンクは他人に渡す URL に直結するので、前のユーザーの分を残さない
                             shareLinkStore.clear()
+                            await purchasesStore.resetSession()
                         }
                         return
                     }
@@ -139,6 +139,8 @@ struct MeigichoApp: App {
                     guard let profile = profileStore.profile else { return }
                     themeStore.apply(hex: profile.themeColor)
                     appSettingsStore.appDisplayName = profile.appDisplayName
+                    // ログアウトで task がキャンセルされた後に、古いユーザーで SDK を logIn しない
+                    guard !Task.isCancelled else { return }
                     await purchasesStore.configureIfNeeded(userID: profile.userID)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in

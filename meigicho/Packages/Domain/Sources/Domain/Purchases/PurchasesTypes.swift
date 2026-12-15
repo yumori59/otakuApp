@@ -42,4 +42,7 @@ public protocol PurchasesProviding: Sendable {
     /// 成功時は楽観的更新用の `Entitlement` を返す。
     func purchase(plan: SubscriptionPlan) async throws -> Entitlement
     func restorePurchases() async throws -> Entitlement?
+    /// ログアウト時に SDK 側のユーザー紐付けを外す。未 configure なら何もしない。
+    /// 失敗しても投げない（匿名ユーザーでの logOut エラー等は実装側で握る）。
+    func logOut() async
 }

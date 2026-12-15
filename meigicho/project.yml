@@ -23,12 +23,11 @@ packages:
     path: Packages/Networking
   Features:
     path: Packages/Features
-  # RevenueCat: 一時無効化中。
-  # 旧原因（自作 `Network` パッケージと Apple の Network.framework のモジュール名衝突）は
-  # パッケージを `Networking` に改名して解消済み。再有効化を試す場合は下のブロックのコメントを外す。
-  # RevenueCat:
-  #   url: https://github.com/RevenueCat/purchases-ios
-  #   from: 5.14.0
+  # RevenueCat: 2026-12-14 再有効化（初回リリースに課金を含める / docs/plans/store-submission/）。
+  # `Network` 名衝突は `Networking` 改名で解消済み（IOS-12）。
+  RevenueCat:
+    url: https://github.com/RevenueCat/purchases-ios
+    from: 5.14.0
   # GoogleMobileAds: Stage 1（バナーのみ）導入済み。衝突調査は T0 Spike（commit 7db0ed2）で完了。
   # docs/plans/admob-integration/plan.md §5 Wave2 T9
   GoogleMobileAds:
@@ -46,6 +45,9 @@ settings:
     # **この値が BE の GOOGLE_CLIENT_IDS に含まれていること**が動作条件（plan.md §7.2.1）
     GOOGLE_IOS_CLIENT_ID: ""
     GOOGLE_REVERSED_CLIENT_ID: ""
+    # RevenueCat の Public App-Specific SDK Key（`appl_...`）。
+    # 空なら PurchasesServiceFactory が DisabledPurchasesService を返す（課金は「準備中」表示）。
+    # 値の設定はユーザー作業（U-RC4）。設定後は `xcodegen generate` で pbxproj を再生成してコミットする
     REVENUECAT_API_KEY: ""
     # AdMob アプリ ID（GADApplicationIdentifier）。
     # **空文字・キー欠落は不可**: GoogleMobileAds SDK はリンクされているだけで起動時に
@@ -73,9 +75,18 @@ targets:
     type: application
     platform: iOS
     sources:
-      - App
+      - path: App
+        excludes:
+          - PrivacyInfo.xcprivacy
+      # Privacy Manifest は Resources フェーズへ明示的に入れる（XcodeGen の既定判定に任せない）
+      - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
     settings:
       base:
+        # pbxproj にしか無かった値を project.yml へ移した（再生成で消えないように）。
+        # CI では fastlane が build 番号（CURRENT_PROJECT_VERSION）を上書きする
+        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "1"
         PRODUCT_BUNDLE_IDENTIFIER: jp.meigicho.app
         INFOPLIST_KEY_CFBundleDisplayName: 参戦名義帳
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -97,9 +108,9 @@ targets:
         product: DataStore
       - package: Networking
         product: Networking
-      # RevenueCat: 上の packages ブロックと合わせて一時無効化中
-      # - package: RevenueCat
-      #   product: RevenueCat
+      # RevenueCat: 2026-12-14 再有効化。キーが空なら PurchasesServiceFactory が Disabled を返す
+      - package: RevenueCat
+        product: RevenueCat
       - package: GoogleMobileAds
         product: GoogleMobileAds
     info:

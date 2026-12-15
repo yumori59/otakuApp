@@ -4,7 +4,7 @@
 各計画の詳細は `docs/plans/<feature>/` 配下（`requirements.md` / `api-contract*.md` / `plan.md` / `review.md`）を正とする。
 本ファイルは索引であり、内容が古くなったら都度更新する（作業開始・完了のたびに反映すること）。
 
-最終更新: 2026-08-09
+最終更新: 2026-12-14
 
 ---
 
@@ -120,7 +120,9 @@ Wave 2完了時点で全体ゲート確認済み: `xcodebuild` BUILD SUCCEEDED /
 - ~~APIコンテナが古いビルドのまま~~ → **解消済み**。`docker compose build api && make up` 実施済み。`POST /v1/auth/register`(201)・`POST /v1/auth/google`(不正トークンで401)を実測確認
 - BE手動検証中に作成されたテストユーザー（`t3verify-*@example.com`等）がローカルDBに残存。破壊操作のため未削除、必要なら別途対応
 
-### RevenueCat（課金SDK）の一時無効化
+### RevenueCat（課金SDK）— 2026-12-14 再有効化（`docs/plans/store-submission/`）
+
+> **現在は有効**。`project.yml` の RevenueCat 依存を復活済み（キー空なら `DisabledPurchasesService`）。`Network`→`Networking` 改名で名衝突は解消済み。**pbxproj / Package.resolved は Mac で `xcodegen generate` 後にコミットが必要**（未再生成のままだと `canImport(RevenueCat)` が false のまま課金無しでビルドされる）。以下は当時の経緯（履歴）。
 別セッションで`meigicho/App/Purchases/**`・`Domain/Purchases/**`にRevenueCat統合が追加されていたが、
 自作`Network`パッケージ名とApple標準`Network.framework`が衝突しクリーンビルドが失敗する状態だった（アカウント削除機能レビューで発覚）。
 ユーザー了承のもと一時無効化: `project.yml`のRevenueCatパッケージ依存をコメントアウトし、
@@ -188,7 +190,7 @@ T0(Spike)→T5(Domain: AdPlacement/AdGatekeeper/AdsStore)→T9(App: SDK初期化
 検証: Domain 188 / DesignSystem 1 テスト全緑、`xcodebuild` BUILD SUCCEEDED。
 **AdMob実アカウント未取得のためユーザー対応が必要**: `ADMOB_APP_ID`・広告ユニットID8本（バナー3+ネイティブ2+未使用のリワード枠）は現状空文字（`DisabledAdRenderer`で安全にno-op）。実配信前の項目一覧は `docs/plans/admob-integration/plan.md` §10.1（U1〜U8）。
 
-**iOS 課金の現状**: `PaywallView`・`PurchasesStore`・`RevenueCatPurchasesService` 実装済み。`REVENUECAT_API_KEY` 未設定時は `DisabledPurchasesService` でスタブ動作。4件目名義追加・共有2本目・設定画面からペイウォール表示。`xcodebuild` BUILD SUCCEEDED（Domain 152 / Network 144 tests 全緑）。
+**iOS 課金の現状**: `PaywallView`・`PurchasesStore`・`RevenueCatPurchasesService` 実装済み。`REVENUECAT_API_KEY` 未設定時は `DisabledPurchasesService` でスタブ動作。4件目名義追加・共有2本目・設定画面からペイウォール表示。`xcodebuild` BUILD SUCCEEDED（Domain 152 / Network 144 tests 全緑）。**2026-12-14 更新**: SDK 依存を再有効化、未 configure 時の購入ガードと logIn/logOut 切替を追加（`PurchasesStoreTests` 14件。Mac での `swift test` は未実施）。実キー投入・ASC/RC 設定はユーザー作業。
 
 ## 7. iOS — stats / sync
 
@@ -395,9 +397,24 @@ API 契約変更なし（BE / Prisma / `Packages/Networking` は未変更）。r
 `code-reviewer`によるレビューで重大0件・中0件（`docs/plans/input-history-suggestions/review.md`）。検証ゲート: `swift test --package-path meigicho/Packages/Domain`287件全緑、`xcodebuild`BUILD SUCCEEDED。[#19](https://github.com/yumori59/otakuApp/pull/19)としてPR作成済み（mainの#17/#18とのコンフリクト解消済み）。
 **未実施**: 実機/シミュレータでの手動確認（AC-SG-09〜18-M）。
 
-## 16. 公演名サジェスト — `docs/plans/event-name-suggestion/`（実装中）
+## 16. 公演名サジェスト — `docs/plans/event-name-suggestion/`（✅ 完了・main マージ済み: PR #20 / #27）
 
 `input-history-suggestions`（0-11d）で唯一未対応だった申込フォームの**公演名**欄にサジェストを追加。候補は自分の全公演名（`InputSuggestion.candidates(fromOrdered:)`を新設し公演日の新しい順を維持）、タップ時は空欄のツアー名・アーティスト・会場のみ補完。DB/BE/API契約変更ゼロ、iOSのみ。roadmap 0-11e として追加。
+
+## 17. ストア申請向けコード準備 — `docs/plans/store-submission/`（実装済み・**Mac 検証待ち・未マージ**）
+
+初回リリースに課金・広告を含める方針（2026-12-14）。アバター機能（PR #28）は申請後。
+
+| 項目 | 状態 |
+|---|---|
+| T1 RevenueCat SPM 再有効化（キー空のまま） | ✅ コード / ⏳ Mac で pbxproj 再生成 |
+| T1b 未 configure ガード・logIn/logOut（テスト先行） | ✅ コード / ⏳ Mac で `swift test` |
+| T2 `PrivacyInfo.xcprivacy`（Tracking=false・5種・UserDefaults CA92.1） | ✅ コード / ⏳ Mac で .app 同梱確認 |
+| T3 `SKAdNetworkItems` | ⏸ 除外（Google 公式リストをユーザーが貼るまで。推測で書かない。審査必須ではない） |
+| T4 設定画面・ゲストログイン画面に規約/ポリシーリンク、URL を `LegalLinks` に一本化 | ✅ コード / ⏳ 目視 |
+| T6 Sign in with Apple entitlements | ⏸ 除外（capability・プロファイル更新前に入れると CI 署名が失敗。**申請前ブロッカー**） |
+
+**マージ条件**: Mac で `xcodegen generate` → pbxproj / Package.resolved をコミット（`plan.md` §5.2 G-PBX）。この環境（Linux）では xcodebuild / swift test を実行していない。
 
 ## ファイル所有表（同時に触らせないファイル。iOS T1b/T2/T3を並列発行する際に必ず確認）
 
