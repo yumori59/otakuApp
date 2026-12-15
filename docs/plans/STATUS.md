@@ -190,7 +190,7 @@ T0(Spike)→T5(Domain: AdPlacement/AdGatekeeper/AdsStore)→T9(App: SDK初期化
 検証: Domain 188 / DesignSystem 1 テスト全緑、`xcodebuild` BUILD SUCCEEDED。
 **AdMob実アカウント未取得のためユーザー対応が必要**: `ADMOB_APP_ID`・広告ユニットID8本（バナー3+ネイティブ2+未使用のリワード枠）は現状空文字（`DisabledAdRenderer`で安全にno-op）。実配信前の項目一覧は `docs/plans/admob-integration/plan.md` §10.1（U1〜U8）。
 
-**iOS 課金の現状**: `PaywallView`・`PurchasesStore`・`RevenueCatPurchasesService` 実装済み。`REVENUECAT_API_KEY` 未設定時は `DisabledPurchasesService` でスタブ動作。4件目名義追加・共有2本目・設定画面からペイウォール表示。`xcodebuild` BUILD SUCCEEDED（Domain 152 / Network 144 tests 全緑）。**2026-12-14 更新**: SDK 依存を再有効化、未 configure 時の購入ガードと logIn/logOut 切替を追加（`PurchasesStoreTests` 9件。Mac での `swift test` は未実施）。実キー投入・ASC/RC 設定はユーザー作業。
+**iOS 課金の現状**: `PaywallView`・`PurchasesStore`・`RevenueCatPurchasesService` 実装済み。`REVENUECAT_API_KEY` 未設定時は `DisabledPurchasesService` でスタブ動作。4件目名義追加・共有2本目・設定画面からペイウォール表示。`xcodebuild` BUILD SUCCEEDED（Domain 152 / Network 144 tests 全緑）。**2026-12-14 更新**: SDK 依存を再有効化、未 configure 時の購入ガードと logIn/logOut 切替を追加（`PurchasesStoreTests` 14件。Mac での `swift test` は未実施）。実キー投入・ASC/RC 設定はユーザー作業。
 
 ## 7. iOS — stats / sync
 

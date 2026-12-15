@@ -140,3 +140,87 @@
 - Required Reason API の調査範囲をローカル SPM パッケージまで広げ、根拠（file:line）を requirements に残している。
 - pbxproj を手編集せず、未検証事項・マージ条件をコミットメッセージ・STATUS・docs/12 に正直に書いている。
 - URL リテラルの一本化と、AccountView の変更位置をアバター PR と衝突しにくい場所に限定している。
+
+---
+
+# 再レビュー（コミット 58064ff）
+
+- レビュー日: 2026-12-15
+- レビュアー: code-reviewer（実装者とは別セッション）
+- 対象: `git diff 2f920ae..58064ff`（PurchasesStore.swift / PurchasesStoreTests.swift / RevenueCatPurchasesService.swift / MeigichoApp.swift / feedback_review_patterns.md）
+- 環境: Linux（swift / xcodebuild 無し）。**ビルド・テストは未実行**。以下の並行性・検出力の判定はコードを追った目視によるもの
+
+## 再レビュー結果サマリ
+
+- 重大: 0 件
+- 中: 0 件（前回の中-1 / 中-2 / 中-3 はすべて解消）
+- 軽微/提案: 4 件
+
+## 前回指摘の解消状況
+
+### 中-1 → 解消
+
+- `PurchasesStore.swift:23,45-46,63,166` で、決定（configure / resetSession）ごとに `sessionGeneration` を進め、中断から戻った configure は `sessionGeneration == generation` のときだけ状態を反映する。重複抑止用の `requestedUserID` は残してある（`:39`。コメント `:17-18` で使い分けも明記）。
+- ABA を追った結果（configure(A)#1 [gen1] 中断 → reset [gen2] → configure(A)#2 [gen3]。SDK キューは #1 → logOut → #2）:
+  - #1 が成功で戻る: `3 != 1` で `:63` を return。`configuredUserID` は `:49` / `:167` で nil のまま → logOut〜#2 完了の間の購入はブロックされる。
+  - #1 が失敗で戻る: 同様に return。`requestedUserID = A`（#2 の決定）とエラー文言は書き換えない。#2 成功で `configuredUserID = A`。
+- 他の経路:
+  - configure(A) 中に configure(B): B が gen を進め `configuredUserID = nil`。A の戻りは無視、B は A の後に SDK へ届き最終状態 B。
+  - A→B→A: 3 回目は `requestedUserID(B) != A` なので新しい決定として積まれ、最終状態 A。正しい。
+  - 進行中の同一ユーザー重複: `:39-42` で `sessionQueue?.value` を待って返る。SDK 呼び出しは 1 回。
+  - offerings 取得中のログアウト / ユーザー切替: `loadOfferings(generation:)`（`:77-90`）が成功・失敗とも世代を確認するので前セッションの結果・文言を反映しない。`reloadOfferings` は現在の世代で呼ぶので通常どおり。
+  - resetSession 連打: 各 logOut は前タスクを待つ鎖に積まれるだけ。各タスクは自分より前しか待たないので循環・永久待ちは無い。
+- `configuredUserID = nil` を configure 冒頭で行う副作用: `:49` は `:39` の重複ガードを通過した後（＝ requestedUserID と異なる新しい決定のとき）にしか実行されない。既に A で紐付け済みのときの `configureIfNeeded(A)`（Paywall の `.task` など）は `:39` で早期 return するので、purchase が一時ブロックされることは無い。ブロックされるのは「失敗後の再試行」「ログアウト後」「別ユーザー」のみで、いずれも SDK が要求ユーザーに紐付いていない区間なのでブロックが正しい。妥当。
+
+### 中-2 → 解消
+
+- `FakePurchasesService(holdsConfigure: true)`（`PurchasesStoreTests.swift:298-377`）が `CheckedContinuation` で configure を止め、FIFO で再開できる。追加テストは前回提案の 4 ケースすべてに対応（`:150` reset 中断 / `:176` A→B / `:205,210` ABA 成功・失敗 / `:215` 同一ユーザー重複）。
+- continuation の安全性（目視）:
+  - `heldWaiters` は lock 内で一覧から外してから lock 外で resume（`:342-347`）。`waitForHeldConfigures` は「到達済みなら即 resume、未到達なら登録」のどちらか一方のみ（`:358-363`）。二重 resume の経路なし。
+  - `resumeHeldConfigure` は `removeFirst` 済みのものだけを resume し、空なら `XCTFail`（`:369-376`）。
+  - 各テストは held な configure をすべて resume しているので、**正しい実装**で未 resume のままハングする経路は無い（`:192`・`:260` の `waitForHeldConfigures(2)` も、2 回目 configure が前段完了後に必ず到達する）。
+- Swift 6 隔離（目視・要Mac確認）: テストクラス・`Flag` は `@MainActor`、`Task { await store.configureIfNeeded… }` は MainActor 継承で `store` を同一隔離内で使う。fake は `@unchecked Sendable` で、MainActor 外から触られる `recordedEvents` / 待ち行列は `NSLock` で保護（`NSLock.withLock` は `NetworkingTests/ApiClientRefreshTests.swift:386` 等に前例あり、Domain は iOS 17 / macOS 14）。`notReadyMessage` を MainActor の計算プロパティにして nonisolated な初期化文脈から MainActor static を参照しない配慮も正しい（`:9-10`）。
+- 検出力（改悪 → 落ちるテスト。目視追跡）:
+  - `PurchasesStore.swift:52` の `await previous?.value` を外す → configure(B) が即 SDK へ届き `:187` が `[a, b]` で失敗。ABA の `:255` も失敗。
+  - `:172` の `await previous?.value` を外す → logOut が即届き `:160` / `:255` が失敗。
+  - `:63` の世代ガードを外す → ABA 成功版 `:264`（configuredUserID が A）、ABA 失敗版 `:265`（エラー文言）、A→B の `:191` が失敗。
+  - 世代比較を前回のユーザー ID 比較に戻す → ABA 成功版 `:264` が失敗（中-1 の回帰を検出できる）。
+  - `:166` の世代インクリメントを外す → `:167` / ABA が失敗。
+  - `:39-42` の重複ガードで待たずに即 return → `:228` が失敗。
+- 以上より、前回「9 件すべて緑のまま」だった改悪はすべて検出される。
+
+### 中-3 → 解消
+
+- `RevenueCatPurchasesService.swift` の構造は `#if canImport(RevenueCat)`（`:1`）〜 `#endif`（`:102`）の後に独立した `#if !canImport(RevenueCat) #error … #endif`（`:107-109`）。2 ブロックは排他で、RevenueCat 解決済みのビルドでは `#error` は評価されない。
+- このファイルが Sources に入っているのは pbxproj の Meigicho アプリターゲットのみ（`project.pbxproj:16,257`。PBXBuildFile は 1 件）。`project.yml` のアプリ以外のターゲットや `Packages/*`（SPM、`swift test`）はこのファイルをコンパイルしないので影響なし。
+- 前回の肝（新規ファイルではなく既に pbxproj に入っている既存ファイルに置く）も満たしている。`PurchasesServiceFactory.swift` は無変更なので、キー空 → Disabled フォールバック（AC-SS-02）は RevenueCat リンク済みでも維持される。
+
+### 軽微修正の妥当性
+
+- `MeigichoApp.swift:142-143` の `guard !Task.isCancelled`: guard と `configureIfNeeded` の同期部分（世代を進めるところまで）の間に suspension point が無いので、ログアウトで `.task(id:)` がキャンセルされた後の古い logIn を止められる。キャンセル前に configure が始まっていれば、後から来る `resetSession` が世代を進め logOut を後ろに積むので安全。妥当。
+- テスト文言は `PurchasesStore.notReadyMessage` 参照に置換（`PurchasesStoreTests.swift:10`）。妥当。
+- `feedback_review_patterns.md` IOS-13 への世代番号の追記は 1 行追記の方針どおり。
+
+## 新規指摘
+
+### 重大 / 中
+
+なし。
+
+### 軽微 (Nice to Have)
+
+1. **【確定】改悪時にテストが「失敗」ではなく「ハング」する経路がある**: XCTest には既定のタイムアウトが無い。例えば `PurchasesStore.swift:39` の重複ガード自体を消すと、`testConfigureSameUserWhileInFlightCallsServiceOnceAndWaits` の 2 回目 configure が held のまま再開されず `await second.value`（`PurchasesStoreTests.swift:232`）で止まる。正しい実装ではハングしないので必須ではないが、CI 化するときは test plan のタイムアウト（`executionTimeAllowance`）か、`waitForHeldConfigures` / `.value` 待ちにタイムアウト付きのラッパーを入れると切り分けが楽。
+2. **【確定・docs】STATUS のテスト件数が古い**: `docs/plans/STATUS.md:193` は「`PurchasesStoreTests` 9件」のまま。実数は 14 件。
+3. **【確定・docs】plan の D2 / R2 の記述が安全弁導入前のまま**: `plan.md:31`（「CI はこれを検出しない … 黙ってビルドが通る」）と `:401`。`#error` により「未再生成だとビルドが失敗する」に変わったので 1 行更新しておくと、後から読む人が G-PBX を唯一のゲートと誤解しない。あわせて、**このブランチは Mac で pbxproj を再生成・コミットするまでビルドできない**（意図どおり）ことを PR 本文に書いておくこと。
+4. **【提案】重複呼び出し側の戻りと状態反映の順序**: `:41` の重複呼び出しは「SDK 操作の完了」を待って返るが、`configuredUserID = userID`（`:69`）と offerings 反映は元の呼び出し側の継続で行われるため、MainActor 上の再開順しだいで重複側が一瞬早く戻りうる。現状の呼び出し元（`PaywallView.swift:84-86`）は戻り値に依存せずユーザー操作を待つだけなので実害なし。コメント `:40`「完了を待ってから返す」は「SDK 操作の完了」と読める表現にしておくと誤用を防げる。
+
+## 重大ゼロ判定
+
+**重大ゼロ・中ゼロ。** コード面では PR 作成可。ただし前回どおり、**Mac で `xcodegen generate` した pbxproj / Package.resolved をコミットし G-PBX（`plan.md` §5.2）を満たすまでマージ不可**（今回の `#error` により、満たさないとビルド自体が通らない）。
+
+## Mac で追加確認すべき項目（前回の一覧に加えて）
+
+1. **現在の pbxproj のまま**ビルドすると `RevenueCatPurchasesService.swift` の `#error` で**失敗する**こと（安全弁が効く確認）→ `xcodegen generate` 後は BUILD SUCCEEDED になり `#error` が出ないこと。
+2. `swift test --package-path meigicho/Packages/Domain --filter PurchasesStoreTests` が全緑で、**ハングせずに終わる**こと。並行系テストはスケジューリング依存の `settle()` を使うので、`--repeat` 相当（`for i in $(seq 20); do swift test --filter PurchasesStoreTests || break; done`）で数十回回してフレークが無いこと。
+3. Swift 6 strict concurrency で `PurchasesStoreTests.swift` の fake（`withCheckedContinuation` 内の `lock.withLock`、`@unchecked Sendable`）と `Task { … }` 捕捉に警告・エラーが出ないこと。
+4. （実キー投入後）ログイン直後にすぐログアウト → 同じアカウントで再ログイン、を低速回線（Network Link Conditioner）で行い、RC ダッシュボードの App User ID が匿名 ID にならず当該ユーザーになること、ペイウォールで購入が「準備できませんでした」→ 紐付け完了後に可能になること。

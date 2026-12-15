@@ -398,7 +398,7 @@ PrivacyInfo.xcprivacy と docs/08 §2.7・docs/12 §5 の一致、URL 定数の�
 | # | リスク | 対策 |
 |---|---|---|
 | R1 | `RevenueCatPurchasesService.swift` は実 SDK に対して Swift 6 strict concurrency で**ビルドされた記録が無い**（STATUS §3: 追加直後に衝突で無効化）。コンパイルエラーが Mac で初めて出る可能性 | M-4 で検出。修正は同ブランチで swift-developer に戻す（App 層のみ） |
-| R2 | pbxproj 未再生成のまま main マージ → CI が課金無し・manifest 無しの TestFlight ビルドを**エラー無しで**上げる | G-PBX をマージ条件にする（D2）。レビュー観点に含める |
+| R2 | pbxproj 未再生成のまま main マージ → CI が課金無し・manifest 無しの TestFlight ビルドを**エラー無しで**上げる | G-PBX をマージ条件にする（D2）。**追記（review 中-3 対応）**: `RevenueCatPurchasesService.swift` 末尾の `#if !canImport(RevenueCat) #error` により、未再生成のままではビルド自体が失敗する（黙って課金無しで出ない）。Mac 再生成まで本ブランチはビルドできないのが意図どおり |
 | R3 | 再生成で既存ドリフトが消える | M-0 で事前確認、Q7 で既知分は project.yml に移す |
 | R4 | T6 を capability 未設定のままマージ → CI 署名失敗 | U-SIWA 完了まで T6 マージ禁止 |
 | R5 | アバター PR と `AccountView.swift` が衝突 | 追加位置を限定（N7）。後からマージする側が解消 |
