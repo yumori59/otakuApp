@@ -12,10 +12,15 @@ public final class PurchasesStore {
 
     private let service: any PurchasesProviding
     /// SDK にユーザー紐付けが**完了した** ID。nil の間は purchase / restore で SDK に触らない（AC-SS-15）。
-    private var configuredUserID: UUID?
-    /// 最後に**決めた**セッションの行き先（nil = ログアウト）。完了前の重複 configure 防止と、
-    /// 中断から戻った configure が後から決まったログアウト / 別ユーザーを上書きしないための比較に使う（IOS-13）。
+    /// テストから検証できるよう getter は internal。
+    private(set) var configuredUserID: UUID?
+    /// 最後に**決めた**セッションの行き先（nil = ログアウト）。完了前の同一ユーザー重複 configure 防止にだけ使う（AC-SS-18）。
+    /// 「中断から戻った操作が後の決定を打ち消さないか」の判定には使わない（同一 ID の ABA で破れる — 下の世代を使う）。
     private var requestedUserID: UUID?
+    /// セッションの決定（configure / resetSession）ごとに進む世代番号。
+    /// 中断から戻った操作は「自分が取った世代 == 現在の世代」のときだけ状態を反映する。
+    /// ユーザー ID 比較だと「A で configure 中 → ログアウト → A で再ログイン」で古い A の完了が新しい決定を打ち消す（IOS-13）。
+    private var sessionGeneration = 0
     /// SDK のセッション操作（configure / logOut）を**決定順に直列化**する鎖。
     /// RevenueCat は logIn と logOut を並行に走らせると後着が勝つため、
     /// 「最後に決めた操作が最後に SDK へ反映される」ようにここで順序を固定する（IOS-13）。
@@ -36,7 +41,12 @@ public final class PurchasesStore {
             await sessionQueue?.value
             return
         }
+        // ここで新しい決定を下す。以後、これより前の世代の操作は状態を書き換えない
+        sessionGeneration &+= 1
+        let generation = sessionGeneration
         requestedUserID = userID
+        // 切替中（SDK がまだ前のユーザー）に購入させない
+        configuredUserID = nil
         let previous = sessionQueue
         let operation = Task { [service] () async -> (any Error)? in
             await previous?.value
@@ -49,23 +59,31 @@ public final class PurchasesStore {
         }
         sessionQueue = Task { _ = await operation.value }
         let failure = await operation.value
-        // 中断中にログアウト / 別ユーザーへの切替が決まっていたら、その決定を打ち消さない
-        guard requestedUserID == userID else { return }
+        // 中断中に後の決定（ログアウト / 別ユーザー / 同一ユーザーの再ログイン）が下っていたら、それを打ち消さない
+        guard sessionGeneration == generation else { return }
         if let failure {
             requestedUserID = nil  // 次回の呼び出しで再試行できるようにする
             errorMessage = Self.message(from: failure)
             return
         }
         configuredUserID = userID
-        await reloadOfferings()
+        await loadOfferings(generation: generation)
     }
 
     public func reloadOfferings() async {
+        await loadOfferings(generation: sessionGeneration)
+    }
+
+    private func loadOfferings(generation: Int) async {
         // 未 configure の RevenueCat で `Purchases.shared` に触ると落ちるので、紐付け完了後に限る
         guard service.isConfigured, configuredUserID != nil else { return }
         do {
-            offerings = try await service.fetchOfferings()
+            let fetched = try await service.fetchOfferings()
+            // 取得中にログアウト / ユーザー切替が決まっていたら、前セッションの結果を反映しない
+            guard sessionGeneration == generation else { return }
+            offerings = fetched
         } catch {
+            guard sessionGeneration == generation else { return }
             // 価格取得失敗時はフォールバック表示のまま
             errorMessage = Self.message(from: error)
         }
@@ -139,11 +157,13 @@ public final class PurchasesStore {
     /// ログアウト時に呼ぶ。SDK のユーザー紐付けも外す（AC-SS-17）。
     ///
     /// 順序の理由（IOS-13）:
+    /// - 世代を進めて、中断中の configure / offerings 取得が戻ってきても状態を書き換えないようにする
     /// - 状態の破棄とメッセージ消去は **最初の `await` より前**に済ませる。`await` の後で消すと、
     ///   中断中に再ログインして出た新しいエラー文言まで消してしまう
     /// - `logOut` は `sessionQueue` に積む。中断中に決まった再ログインの configure はこの後ろに並ぶので、
     ///   古い logOut が新しい logIn を後から打ち消すことはない
     public func resetSession() async {
+        sessionGeneration &+= 1
         configuredUserID = nil
         requestedUserID = nil
         clearMessages()

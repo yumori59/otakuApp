@@ -100,3 +100,10 @@ final class RevenueCatPurchasesService: PurchasesProviding, @unchecked Sendable 
     }
 }
 #endif
+
+// 安全弁: pbxproj 未再生成（RevenueCat パッケージ参照なし）のままだと、上のブロックが黙って外れ
+// `DisabledPurchasesService` かつ PrivacyInfo 欠落のビルドがエラー無しで出てしまう。
+// このファイルは既に pbxproj の Sources に入っているので、ここでビルドを止める（store-submission review 中-3）。
+#if !canImport(RevenueCat)
+#error("RevenueCat が未リンクです。Mac で `xcodegen generate` を実行し、再生成した pbxproj と Package.resolved をコミットしてください(docs/plans/store-submission/plan.md §6 / IOS-8)")
+#endif
